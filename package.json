@@ -1,6 +1,6 @@
 {
   "name": "wempos-forum-classic",
-  "version": "3.1.0classic"
+  "version": "3.1.0classic",
   "private": true,
   "type": "module",
   "engines": {
