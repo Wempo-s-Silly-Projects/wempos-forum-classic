@@ -1,9 +1,9 @@
-# Wempo's Forum
-This is my forum code:3 Yeah anyways heres how it was made: Cloudflare Workers, Cloudflare D1, and Static Assets. The frontend calls the same-origin `/api/*` endpoints which are handled by `worker.mjs`; posts, replies, reactions, profiles, sessions, reports, and bans stay and persist in D1 store.
+# Wempo's Forum Classic
+This is my forum code from 3.x:3 Yeah anyways heres how it was made: Cloudflare Workers, Cloudflare D1, and Static Assets. The frontend calls the same-origin `/api/*` endpoints which are handled by `worker.mjs`; posts, replies, reactions, profiles, sessions, reports, and bans stay and persist in D1 store.
 ## Requirements
 
-- Node.js 22 or newer (preferably the latest LTS version or latest non-LTS version)
-- Access to a Cloudflare account that owns the D1 store `wempo-forum-data`
+- Node.js 26 or newer (preferably the latest LTS version or latest non-LTS version if it’s not EOL)
+- Access to a Cloudflare account that owns the D1 store `wempos-forum-classic-data`
 - Cloudflare Wrangler is installed.
 
 ## Local development
@@ -37,7 +37,7 @@ Local development uses a local D1 store by default. The migration does not touch
 
 ## Deploy
 
-The Wrangler configuration is already pointed at the account's existing D1 database, `wempo-forum-data`. Before deployment, confirm that the database ID in `wrangler.toml` matches the database you intend to use.
+The Wrangler configuration is already pointed at the account's existing D1 database, `wempos-forum-classic-data`. Before deployment, confirm that the database ID in `wrangler.toml` matches the database you intend to use.
 
 1. Set both secrets for the deployed Worker (Wrangler prompts for each value):
 
