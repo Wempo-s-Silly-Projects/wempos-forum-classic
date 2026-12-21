@@ -1,0 +1,112 @@
+name = "wempos-forum-classic"
+main = "worker.mjs"
+workers_dev = true
+
+[vars]
+TURNSTILE_HOSTNAMES = "classic.wempos-forum.com"
+VERSION = "3.1.0classic"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "FORUM_DB"
+database_name = "wempos-forum-classic-data"
+database_id = "a444e7f4-82c5-420e-8923-84b4b7b0379d"
+migrations_dir = "migrations"
+
+# R2 media store (MIGRATION PATH — enable when the account has R2; see
+# docs/r2-migration.md before uncommenting). Bucket names are global per
+# account; create it first:  wrangler r2 bucket create wempo-forum-media
+#
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "wempo-forum-media"
+
+
+[[ratelimits]]
+name = "READ_RATE_LIMITER"
+namespace_id = "614202610141001"
+[ratelimits.simple]
+limit = 180
+period = 60
+
+[[ratelimits]]
+name = "WRITE_RATE_LIMITER"
+namespace_id = "614202610141002"
+[ratelimits.simple]
+limit = 45
+period = 60
+
+[[ratelimits]]
+name = "GUEST_SESSION_RATE_LIMITER"
+namespace_id = "614202610141003"
+[ratelimits.simple]
+limit = 120
+period = 60
+
+[[ratelimits]]
+name = "REGISTER_RATE_LIMITER"
+namespace_id = "614202610141004"
+[ratelimits.simple]
+limit = 5
+period = 60
+
+[[ratelimits]]
+name = "LOGIN_RATE_LIMITER"
+namespace_id = "614202610141005"
+[ratelimits.simple]
+limit = 10
+period = 60
+
+[[ratelimits]]
+name = "SETUP_RATE_LIMITER"
+namespace_id = "614202610141006"
+[ratelimits.simple]
+limit = 5
+period = 60
+
+[[ratelimits]]
+name = "POST_WRITE_RATE_LIMITER"
+namespace_id = "614202610141007"
+[ratelimits.simple]
+limit = 20
+period = 60
+
+[[ratelimits]]
+name = "PASSWORD_CHANGE_RATE_LIMITER"
+namespace_id = "614202610141008"
+[ratelimits.simple]
+limit = 6
+period = 60
+
+[[ratelimits]]
+name = "REPORT_RATE_LIMITER"
+namespace_id = "614202610141009"
+[ratelimits.simple]
+limit = 5
+period = 60
+
+[[ratelimits]]
+name = "AVATAR_UPLOAD_RATE_LIMITER"
+namespace_id = "614202610141010"
+[ratelimits.simple]
+limit = 5
+period = 60
+
+[[ratelimits]]
+name = "REACTION_RATE_LIMITER"
+namespace_id = "614202610141011"
+[ratelimits.simple]
+limit = 30
+period = 60
+
+[[ratelimits]]
+name = "IMAGE_UPLOAD_RATE_LIMITER"
+namespace_id = "614202610141012"
+[ratelimits.simple]
+limit = 5
+period = 60
