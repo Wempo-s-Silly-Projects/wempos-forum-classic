@@ -1,9 +1,11 @@
 # Wempo's Forum
+
 This is my forum code:3 Yeah anyways heres how it was made: Cloudflare Workers, Cloudflare D1, and Static Assets. The frontend calls the same-origin `/api/*` endpoints which are handled by `worker.mjs`; posts, replies, reactions, profiles, sessions, reports, and bans stay and persist in D1 store.
+
 ## Requirements
 
 - Node.js 22 or newer (preferably the latest LTS version or latest non-LTS version)
-- Access to a Cloudflare account that owns the D1 store `wempo-forum-data`
+- Access to a Cloudflare account that owns the D1 store `wempos-forum-classic-data`
 - Cloudflare Wrangler is installed.
 
 ## Local development
@@ -37,7 +39,7 @@ Local development uses a local D1 store by default. The migration does not touch
 
 ## Deploy
 
-The Wrangler configuration is already pointed at the account's existing D1 database, `wempo-forum-data`. Before deployment, confirm that the database ID in `wrangler.toml` matches the database you intend to use.
+The Wrangler configuration is already pointed at the account's existing D1 database, `wempos-forum-classic-data`. Before deployment, confirm that the database ID in `wrangler.toml` matches the database you intend to use.
 
 1. Set both secrets for the deployed Worker (Wrangler prompts for each value):
 
@@ -89,7 +91,7 @@ The backend is split into `api/*.mjs` modules (shared, session, posts, profiles,
 
 - My posts (v2.5): a tab pair (All posts / My posts) sits right above the home composer — routes (/ and /mine), not a top-bar item. `/mine` filters the feed to the session member's own roots via a server-side `mine=1` param (identity from the session; guests get 401; bare-id cursor pagination).
 - Profile colors (v2.5 → any-hex, v3.0.2, migration 0010): profiles may set any `#rrggbb` accent and banner color. The server validates the strict hex form (regex — a matched value cannot carry CSS or markup), stores lowercase hex, and legacy palette keys (forest/coral/… banner green/rust/…) still validate on write (converted to their hex) and normalize on read. The client applies the color as a CSS custom property WRITE (`element.style.setProperty`, a CSSOM assignment — not an inline style string), so the CSP stays pure. Set via `PATCH /api/me` (`profileAccent`, `bannerColor`); the editor offers preset swatches plus a native color input.
-- Markdown subset (v2.5): post and reply bodies render **bold**, *italics*, inline `code`, fenced ``` code blocks, `#`-to-`###` headings (h3–h5), `- ` bullet lists, `[links](urls)` (only `http(s)://` or same-origin paths — `javascript:`/`data:` and images `![…]` render as literal text), and the pre-existing `> ` blockquotes. HTML is never interpreted — every body character lands via textContent, so markup stays literal. Snippets/quotes keep raw text.
+- Markdown subset (v2.5): post and reply bodies render **bold**, *italics*, inline `code`, fenced ``` code blocks, `#`-to-`###` headings (h3–h5), `-` bullet lists, `[links](urls)` (only `http(s)://` or same-origin paths — `javascript:`/`data:` and images `![…]` render as literal text), and the pre-existing `>` blockquotes. HTML is never interpreted — every body character lands via textContent, so markup stays literal. Snippets/quotes keep raw text.
 - Suggestions tab (v2.5): the feed tab pair (All posts / My posts / Suggestions) sits right above the composer on home, /mine, and /suggestions — Suggestions no longer lives only as the header lightbulb.
 - Per-user post counter (v2.5): profile payloads carry `postsCount`/`repliesCount` (threads started vs replies written; display-only, unfiltered) shown in the profile heading.
 - Mobile PWA (v2.5): the forum installs on phones (manifest.json + apple/mobile-web meta flags + generated PNG icons; standalone display). At ≤640px a bottom app bar (Home / My posts / Suggest / Alerts / Profile-or-Sign-in) replaces the top icon nav, touch targets enlarge, and safe-area insets are respected.
@@ -113,7 +115,7 @@ The backend is split into `api/*.mjs` modules (shared, session, posts, profiles,
 - Banned accounts see a dedicated ban screen on failed sign-in with the ban reason and (for temporary bans) a reactivation countdown. Timed bans (v3.0.2): every ban form on the desk (post-report queue and profile-report queue) carries a duration picker (permanent / 1 day / 3 days / 7 days / 30 days); `POST /api/admin/users/:id/bans` accepts an optional `expiresAt` epoch-seconds field validated to between a minute and a year out. Before v3.0.2 the write path never set `expires_at`, so every ban was permanent regardless of intent. Profile-report items also carry the same ban form (they used to be resolve-only).
 - A theme toggle switches between light and dark; the choice is stored client-side and persists across reloads.
 - Edit history (v2.4.1): every edit snapshots the replaced version into `post_edits` (the first edit preserves the original); the "(edited)" marker gains a public "history" toggle (`GET /api/posts/:id/edits`) so past versions are viewable by anyone who can view the post (per `canViewPost`; hidden posts stay author+admin for history too). Edits can't quietly rewrite context.
-- Thread presentation (v2.3): feed cards show a reply-count chip and up to 3 single-line latest-reply previews; sub-replies render cascade-styled on the detail view; a Quote button prefills `> @user: text` into the reply composer and leading `> ` lines render as blockquotes; profile social links collapse into an expandable block.
+- Thread presentation (v2.3): feed cards show a reply-count chip and up to 3 single-line latest-reply previews; sub-replies render cascade-styled on the detail view; a Quote button prefills `> @user: text` into the reply composer and leading `>` lines render as blockquotes; profile social links collapse into an expandable block.
 - Thread subscriptions (v3.0 C1): the subscribe toggle is icon-only (bell ↔ bell-check, like the bookmark toggle) and shows on the DETAIL root AND on feed cards — `withSubscriptionFlags` (api/subscriptions.mjs) batch-decorates feed root rows with the viewer's `subscribed` flag, mirroring `withBookmarkFlags`; the header nav's icon buttons sit at the same gap rhythm as the rest of the header (0.8rem).
 - Categories (v3.1, Discourse-style): the board whitelist grew to `general` / `game-dev` / `showcase` / `help` / `suggestions` / `updates` (BOARD_VALUES in api/posts.mjs — the handler layer is the whitelist; there is no DB CHECK). Routes are `/c/<slug>` (with `/suggestions` kept as an alias); the tab pair above the composer is the navigation on home, /mine, and every category page. The no-board GET /api/posts is the "Recent activity" homepage — every category mixed; `?board=<slug>` scopes the feed to that category (activity order + composite cursor, except suggestions: score-sorted). Old posts already read `general`, so they landed in General with no migration. **Updates is a staff-only-topics category**: everyone reads and replies, but POST /api/posts with board=updates 403s members (the composer is hidden for them there). **Suggestions are a special post type**: staff mark threads resolved/declined/reopen (`POST /api/posts/:id/suggestion-status`; columns from migration 0031), the badge chips the card header, and the board sorts by net reaction score (likes minus dislikes, id tiebreak, `before=<score>_<id>` cursor; score instability across page turns accepted). The home composer picks its category with a select; category composers are locked to their category.
 - Roles (v3.1 rename): user-facing tiers are member/admin/owner, but the STORED role values are frozen at `member`/`moderator`/`admin` (D1 can't alter CHECK constraints without a full table rebuild). `publicRole()` in api/shared.mjs maps stored→public (`moderator`→`admin`, `admin`→`owner`) at every SQL exit point; writes and SQL literals use the stored vocabulary via `ROLE_OWNER_DB="admin"`/`ROLE_ADMIN_DB="moderator"`. WARNING: publicRole is NOT idempotent — publicRole('admin')='owner' — so only ever feed it raw DB values. Post cards and profiles chip Owner/Admin badges next to the name (`.role-badge`).
@@ -164,5 +166,7 @@ wrangler deploy --dry-run
 ```
 
 Run local browser smoke tests for registration/login, posting/replies, reactions, reports, banning/unbanning, password changes, avatar uploads, logout, and reload persistence before opening this to other users. Do not consider the forum production-ready solely because unit tests pass.
+
 ## Git
+
 DO NOT DO GIT OPERATIONS ON MY GITHUB REPO WITHOUT PERMISSION AND I DO THAT MYSELF

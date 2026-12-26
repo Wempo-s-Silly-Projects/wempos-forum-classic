@@ -18,7 +18,7 @@ concatenation comes from.
 
 ## Phase 0 — enable (when you pay for R2)
 
-1. `wrangler r2 bucket create wempo-forum-media`
+1. `wrangler r2 bucket create wempos-forum-classic-media`
 2. Uncomment the `[[r2_buckets]]` block in `wrangler.toml` (`binding = "MEDIA"`).
 3. `wrangler deploy` — the binding exists but nothing uses it yet.
 

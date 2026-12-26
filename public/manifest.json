@@ -1,7 +1,7 @@
 {
-  "name": "Wempo's Forum: Chat Anytime, Anywhere",
-  "short_name": "Wempo Forum",
-  "description": "Made by ItsWempo. Be chill, be kind, and have fun :3",
+  "name": "Wempo's Forum Classic: Chat Anytime, Anywhere",
+  "short_name": "Wempo's Forum Classic",
+  "description": "The classic version of Wempo's Forum.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

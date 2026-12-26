@@ -24,7 +24,7 @@ The media audit found two approved attachment records without local approved chu
 
 ## Preview
 
-Preview uses its own database, `wempo-forum-preview`, and isolated rate-limit namespaces. Apply migrations independently with:
+Preview uses its own database, `wempos-forum-classic-preview`, and isolated rate-limit namespaces. Apply migrations independently with:
 
 ```sh
 npm run db:migrate:preview

@@ -90,7 +90,7 @@ function validateNewCredentials(body) {
 
 function expiredCookie(request) {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return "wempo_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" + secure;
+  return "wempos_forum_classic_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" + secure;
 }
 
 async function handleSessionRoute(request, env, url, path, method) {

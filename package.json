@@ -1,6 +1,6 @@
 {
-  "name": "wempos-forum",
-  "version": "3.0.1",
+  "name": "wempos-forum-classic",
+  "version": "3.1.0classic",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,10 +9,10 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy --var COMMIT_SHA:$(git rev-parse --short HEAD)",
-    "db:migrate:local": "wrangler d1 migrations apply wempo-forum-data --local",
-    "db:migrate:remote": "wrangler d1 migrations apply wempo-forum-data --remote",
+    "db:migrate:local": "wrangler d1 migrations apply wempos-forum-classic-data --local",
+    "db:migrate:remote": "wrangler d1 migrations apply wempos-forum-classic-data --remote",
     "test": "node --test",
-    "db:migrate:preview": "wrangler d1 migrations apply wempo-forum-preview --env preview --remote"
+    "db:migrate:preview": "wrangler d1 migrations apply wempos-forum-classic-preview --env preview --remote"
   },
   "devDependencies": {
     "wrangler": "4.156.0"

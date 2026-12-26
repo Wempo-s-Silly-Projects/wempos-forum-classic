@@ -37,7 +37,7 @@ export function publicRole(value) {
 // falls back to a plain digest.
 export async function requestIpHash(request, env) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const data = new TextEncoder().encode("wempo-forum-ip:" + ip);
+  const data = new TextEncoder().encode("wempos-forum-classic-ip:" + ip);
   let digest;
   if (env.PASSWORD_PEPPER) {
     const key = await crypto.subtle.importKey(
@@ -496,7 +496,7 @@ function json(data, status = 200, headers = {}) {
 
 function setCookie(request, token, maxAge = SESSION_TTL_SECONDS) {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return "wempo_session=" + token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge + secure;
+  return "wempos_forum_classic_session=" + token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge + secure;
 }
 
 function cookieValue(request, name) {
@@ -510,7 +510,7 @@ function cookieValue(request, name) {
 }
 
 async function readSession(request, env) {
-  const token = cookieValue(request, "wempo_session");
+  const token = cookieValue(request, "wempos_forum_classic_session");
   if (!token || !/^[A-Za-z0-9_-]{40,50}$/.test(token)) return null;
   const tokenHash = await sha256Hex(token);
   const row = await env.FORUM_DB.prepare(

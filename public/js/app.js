@@ -204,7 +204,7 @@ function authForm(name, title, buttonLabel) {
 }
 
 function setupForm() {
-  const panel = createPanel("Set up Wempo's Forum:3", "The first owner account requires a setup secret configured out of band.");
+  const panel = createPanel("Set up Wempo's Forum Classic:3", "The first owner account requires a setup secret configured out of band.");
   panel.append(createForm(document, "setup", [
     createInput(document, {
       id: "setup-username", name: "username", label: "Owner username",
@@ -450,7 +450,7 @@ function renderAccountNavigation(user, unreadNotifications = 0) {
 
 function renderIntroduction() {
   const intro = element("section", "personal-intro");
-  addHeading(intro, "Wempo's Forum: Have fun and meet new people!", 1);
+  addHeading(intro, "Wempo's Forum Classic: Have fun and meet new people!", 1);
   addText(document, intro, "p", homepageIntro, "personal-intro-copy");
   const interests = element("ul", "personal-tags");
   for (const interest of homepageInterests) interests.append(element("li", "", interest));
@@ -858,7 +858,7 @@ async function prepareRouteContext(version) {
 
 function setRouteTitle(route) {
   const pageNames = {
-    home: "Wempo's Forum",
+    home: "Wempo's Forum Classic",
     search: "Search",
     suggestions: "Suggestions",
     archive: "Archive",
@@ -876,11 +876,11 @@ function setRouteTitle(route) {
     "not-found": "Not found",
   };
   document.title = route.name === "home"
-    ? "Wempo's Forum"
+    ? "Wempo's Forum Classic"
     : route.name === "category"
       // Categories (v3.1): the title carries the category's display name.
-      ? `${route.board ? boardLabel(route.board) : "Category"} · Wempo's Forum`
-      : `${pageNames[route.name] || pageNames.home} · Wempo's Forum`;
+      ? `${route.board ? boardLabel(route.board) : "Category"} · Wempo's Forum Classic`
+      : `${pageNames[route.name] || pageNames.home} · Wempo's Forum Classic`;
 }
 
 function renderSetupRoute(context) {
