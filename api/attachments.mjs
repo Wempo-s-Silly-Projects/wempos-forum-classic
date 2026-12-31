@@ -13,12 +13,14 @@ import {
   imageResponse,
   json,
   nowSeconds,
+  publicChainSql,
   readLimitedBody,
   readJson,
   readSession,
   requiremod,
   sanitizeImage,
   sniffImageMime,
+  wroteRow,
 } from "./shared.mjs";
 import { assembledGifBytes, GIF_FIELD } from "./gifs.mjs";
 import { publicVisionVerdict, visionVerdictsByEntity } from "./vision.mjs";
@@ -328,12 +330,18 @@ async function handleAttachmentServingRoute(request, env, path, method) {
   if (method !== "GET") throw new HttpError(405, "That method is not supported.");
 
   const row = await env.FORUM_DB.prepare(
-    "SELECT id, status, created_by, mime, hash FROM attachments WHERE id = ? " +
+    "SELECT id, status, created_by, mime, hash, " + publicChainSql("attachments.post_id") + " AS is_public FROM attachments WHERE id = ? " +
     "AND (status <> 'approved' OR NOT EXISTS (SELECT 1 FROM revoked_attachment_hashes r WHERE r.hash = attachments.hash)) LIMIT 1",
   ).bind(attachmentMatch[1]).first();
   if (!row) throw new HttpError(404, "Attachment not found.");
 
   if (row.status === "approved" && row.mime) {
+    // A picture hides together with its post: only staff still see it then.
+    const isPublic = Boolean(row.is_public);
+    if (!isPublic) {
+      const viewer = (await readSession(request, env))?.user;
+      if (viewer?.role !== "owner" && viewer?.role !== "admin") throw new HttpError(404, "Attachment not found.");
+    }
     let bytes = await assembledChunkBytes(env.FORUM_DB, row.id, "approved");
     let mime = row.mime;
     if (!bytes) {
@@ -356,7 +364,7 @@ async function handleAttachmentServingRoute(request, env, path, method) {
       // the claimed MIME, and the response carries the defensive header set
       // (sniffed Content-Type, nosniff, Content-Disposition). Mismatch is
       // fail-safe — the shared 404 below, never a best-guess serve.
-      const response = imageResponse(bytes, mime, "public, max-age=31536000, immutable");
+      const response = imageResponse(bytes, mime, isPublic ? "public, max-age=31536000, immutable" : "private, no-store");
       if (response) return response;
     }
     throw new HttpError(404, "Attachment not found.");
@@ -489,7 +497,7 @@ async function handleAttachmentAdminRoutes(request, env, path, method) {
         "DELETE FROM vision_verdicts WHERE kind = 'attachment' AND entity_id = ?",
       ).bind(attachmentId),
     ]);
-    if (Number(deleted[0]?.meta?.changes) !== 1) {
+    if (!wroteRow(deleted[0])) {
       throw new HttpError(409, "That attachment changed while moderation was in progress. Reload the queue and try again.");
     }
   }

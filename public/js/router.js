@@ -16,7 +16,6 @@ export const routeForPath = (pathname, search = "") => {
   // mobile bar's Suggest item both point at it). Unknown slugs 404 like any
   // other unknown path.
   if (pathname === "/suggestions") return { name: "category", board: "suggestions" };
-  if (pathname === "/archive") return { name: "archive" };
   if (pathname === "/mine") return { name: "mine" };
   if (pathname === "/leaderboard") return { name: "leaderboard" };
   if (pathname === "/rules") return { name: "rules" };

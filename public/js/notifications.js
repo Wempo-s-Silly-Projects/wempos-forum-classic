@@ -8,12 +8,13 @@ import { addText } from "./forms.js";
 // never includes the replier's identity, so the label stays generic.
 export const notificationItemView = (item) => {
   const preview = String(item?.postPreview ?? "");
-  const targetPostId = Number(item?.targetPostId);
+  // Null when it isn't about a post, such as an appeal answer.
+  const targetPostId = item?.targetPostId ? Number(item.targetPostId) : null;
   return {
     id: Number(item?.id),
     targetPostId,
     read: Boolean(item?.read),
-    href: `/posts/${targetPostId}`,
+    href: targetPostId ? `/posts/${targetPostId}` : "/notifications",
     // The server-stored label wins (mentions: "You were mentioned by X");
     // every other (or pre-0017) row keeps the generic reply copy.
     label: item.label
@@ -88,7 +89,7 @@ export function renderNotificationsPage(main, items) {
     row.className = "notification-item" + (item.read ? "" : " notification-unread");
     row.dataset.action = "open-notification";
     row.dataset.notificationId = String(item.id);
-    row.dataset.postId = String(item.targetPostId);
+    if (item.targetPostId) row.dataset.postId = String(item.targetPostId);
     row.textContent = item.label;
     if (item.read) row.setAttribute("aria-disabled", "false");
     else row.setAttribute("aria-current", "true");

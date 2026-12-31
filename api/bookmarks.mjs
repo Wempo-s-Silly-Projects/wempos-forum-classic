@@ -12,13 +12,13 @@ import {
   nowSeconds,
   postById,
   POST_SELECT,
+  publicChainSql,
   publicPost,
   rateLimit,
   requireSignedInRead,
   requireUser,
 } from "./shared.mjs";
 import { attachmentRowsForView } from "./attachments.mjs";
-import { banFilterSql } from "./posts.mjs";
 
 // The detail/feed flag read: one query for the (member, post) pair.
 export const BOOKMARK_EXISTS_SQL =
@@ -65,7 +65,7 @@ async function handleBookmarkListRoute(request, env, url, path, method) {
       before = { seconds: Number(cursorMatch[1]), id: Number(cursorMatch[2]) };
     }
     let sql = POST_SELECT + "JOIN bookmarks b ON b.post_id = p.id " +
-      "WHERE b.user_id = ? AND p.visibility = 'public' AND " + banFilterSql("p") + " ";
+      "WHERE b.user_id = ? AND " + publicChainSql("p.id") + " ";
     const values = [user.id, user.id];
     if (before) {
       sql += "AND (b.created_at < ? OR (b.created_at = ? AND p.id < ?)) ";

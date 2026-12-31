@@ -646,6 +646,13 @@ async function assertNotBanned(env, userId) {
   if (activeBan) throw new HttpError(403, "This account is currently banned.");
 }
 
+// Did a write hit its row? D1's meta.changes also counts the rows that foreign
+// keys took along (a deleted post with a like reports 2), so never ask for
+// exactly one.
+export function wroteRow(result) {
+  return Number(result?.meta?.changes) >= 1;
+}
+
 function requireMutationApplied(result) {
   if (Number(result?.meta?.changes) !== 1) {
     throw new HttpError(403, "This account is currently banned.");
@@ -953,6 +960,17 @@ function publicPost(row, publicLevel) {
   return post;
 }
 
+// SQL for "anybody can read this": neither the post with this id nor anything
+// above it is hidden or by a banned member. The list version of canViewPost.
+export function publicChainSql(idSql) {
+  return "NOT EXISTS (WITH RECURSIVE chain(parent_id, author_id, visibility) AS (" +
+    "SELECT parent_id, author_id, visibility FROM posts WHERE id = " + idSql + " UNION ALL " +
+    "SELECT up.parent_id, up.author_id, up.visibility FROM posts up JOIN chain ON up.id = chain.parent_id) " +
+    "SELECT 1 FROM chain WHERE chain.visibility <> 'public' OR EXISTS (SELECT 1 FROM bans b " +
+    "WHERE b.user_id = chain.author_id AND b.revoked_at IS NULL " +
+    "AND (b.expires_at IS NULL OR b.expires_at > CAST(strftime('%s','now') AS INTEGER))))";
+}
+
 async function postById(env, postId, viewerId) {
   const row = await env.FORUM_DB.prepare(POST_SELECT + "WHERE p.id = ? LIMIT 1")
     .bind(viewerId || -1, postId).first();
@@ -1063,21 +1081,19 @@ export {
   handleAvatarReadRoute,
   MAX_JSON_BYTES,
 };
-// Accountability archive (v2.4.1): builds the INSERT..SELECT that copies the
-// doomed post rows into post_archive — run FIRST in the same atomic batch as
-// the deletion, while the rows are still present. whereSql selects the doomed
-// set (by original post column alias `p`); the NOT EXISTS guard keeps a row
-// from being archived twice (e.g. an own reply that is also a child of an own
-// root). COALESCE keeps the name even when the users row is about to vanish.
-export function archivePostRowsStatement(
-  db, whereSql, binds, reason, deletedAt, deletedByUserId = null, deletedByName = null,
-) {
+
+// What stays behind when a post is deleted: no text and no names, only an empty
+// marker for a post that was sent with an idempotency key, so a retry of that
+// same send hears "deleted since" (410) instead of posting it again. Runs first
+// in the batch that deletes the posts. Older rows still hold whole posts;
+// nothing may ever show this table.
+export function markDeletedPostsStatement(db, whereSql, binds, reason, deletedAt) {
   return db.prepare(
-    "INSERT INTO post_archive (original_post_id, author_id, author_name, body, board, created_at, deleted_at, deleted_because, deleted_by_user_id, deleted_by_name, idempotency_key, idempotency_fingerprint) " +
-    "SELECT p.id, p.author_id, COALESCE(u.username, 'removed'), p.body, p.board, p.created_at, ?, ?, ?, ?, p.idempotency_key, p.idempotency_fingerprint " +
-    "FROM posts p LEFT JOIN users u ON u.id = p.author_id " +
-    "WHERE (" + whereSql + ") AND NOT EXISTS (SELECT 1 FROM post_archive a WHERE a.original_post_id = p.id)",
-  ).bind(deletedAt, reason, deletedByUserId, deletedByName, ...binds);
+    "INSERT INTO post_archive (original_post_id, author_id, author_name, body, created_at, deleted_at, deleted_because, idempotency_key, idempotency_fingerprint) " +
+    "SELECT p.id, p.author_id, 'removed', '', p.created_at, ?, ?, p.idempotency_key, p.idempotency_fingerprint " +
+    "FROM posts p WHERE p.idempotency_key IS NOT NULL AND (" + whereSql + ") " +
+    "AND NOT EXISTS (SELECT 1 FROM post_archive a WHERE a.original_post_id = p.id)",
+  ).bind(deletedAt, reason, ...binds);
 }
 
 // Custom profile CSS (v2.5): the sandbox. Mods approve the TEXT, and at serve
@@ -1139,7 +1155,9 @@ function atRuleName(selectorText) {
 }
 
 export function scopeProfileCss(rawCss) {
-  const text = String(rawCss ?? "");
+  // Comments and backslashes go first: a browser reads past braces inside them
+  // that the walk below would count, and a rule could step out of the profile.
+  const text = String(rawCss ?? "").replace(/\/\*[\s\S]*?(\*\/|$)/g, " ").replaceAll("\\", "");
   if (!text.trim()) return "";
   const sanitizedRules = [];
   let index = 0;
@@ -1165,10 +1183,10 @@ export function scopeProfileCss(rawCss) {
       // Everything else (@import, @font-face, @supports…) is dropped.
       continue;
     }
-    const scoped = selectorText
-      .split(",")
-      .map((selector) => ".profile-theme-scope " + selector.trim())
-      .join(", ");
+    const selectors = selectorText.split(",").map((selector) => selector.trim());
+    // A leading + or ~ would reach the profile's neighbours.
+    if (selectors.some((selector) => !selector || /^[+~]|[{}"']/.test(selector))) continue;
+    const scoped = selectors.map((selector) => ".profile-theme-scope " + selector).join(", ");
     const body = sanitizeDeclarationBody(bodyText);
     if (body) sanitizedRules.push(scoped + "{" + body + "}");
   }
@@ -1186,8 +1204,9 @@ function scopeKeyframeBody(bodyText) {
     const close = bodyText.indexOf("}", open);
     if (close === -1) break;
     const selector = bodyText.slice(index, open).trim();
-    steps.push(selector + "{" + sanitizeDeclarationBody(bodyText.slice(open + 1, close)) + "}");
     index = close + 1;
+    if (!/^(from|to|[\d.]+%)(\s*,\s*(from|to|[\d.]+%))*$/i.test(selector)) continue;
+    steps.push(selector + "{" + sanitizeDeclarationBody(bodyText.slice(open + 1, close)) + "}");
   }
   return steps.join("\n");
 }
@@ -1203,7 +1222,9 @@ function sanitizeDeclarationBody(body) {
     if (prop === "z-index") continue; // stacking hijacks never pass
     if (value.toLowerCase().includes("position") && prop === "position" && /(fixed|sticky)/.test(value.toLowerCase())) continue;
     if (!PROFILE_CSS_PROPERTY_ALLOW.has(prop)) continue;
-    if (/(javascript:|expression\(|@import)/i.test(value)) continue;
+    if (/(javascript:|expression\(|@import|[{}])/i.test(value)) continue;
+    // An open quote would swallow the brace that ends the rule.
+    if (value.replace(/"[^"\n]*"|'[^'\n]*'/g, "").match(/["']/)) continue;
     kept.push(prop + ":" + value);
   }
   return kept.join(";");

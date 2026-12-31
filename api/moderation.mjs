@@ -269,6 +269,9 @@ async function handleBanMutationRoute(request, env, url, path, method) {
   if (publicRole(target.role) === "owner" || targetId === session.user.id) {
     throw new HttpError(403, "Owner accounts cannot be banned here.");
   }
+  if (method === "POST" && publicRole(target.role) === "admin") {
+    throw new HttpError(403, "Admins can't be banned. The owner has to demote them first.");
+  }
   if (method === "POST") return createUserBan(db, targetId, session.user.id, request, env);
   return revokeUserBan(db, targetId, session.user.id, request, env);
 }

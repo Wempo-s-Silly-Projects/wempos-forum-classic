@@ -5,6 +5,7 @@ import {
   HttpError,
   json,
   nowSeconds,
+  publicChainSql,
   requireSignedInRead,
   requireUser,
 } from "./shared.mjs";
@@ -40,14 +41,15 @@ const PRUNE_NOTIFICATIONS_SQL =
 
 const NOTIFICATION_SELECT =
   "SELECT n.id, n.target_post_id, n.reply_id, n.created_at, n.read_at, n.label, " +
-    "(SELECT body FROM posts WHERE id = n.reply_id) AS reply_body " +
+    "(SELECT body FROM posts WHERE id = n.reply_id AND " + publicChainSql("n.reply_id") + ") AS reply_body " +
   "FROM notifications n WHERE n.user_id = ? ORDER BY n.id DESC LIMIT " + NOTIFICATIONS_PER_USER;
 
 function publicNotification(row) {
   return {
     id: Number(row.id),
-    targetPostId: Number(row.target_post_id),
-    replyId: Number(row.reply_id),
+    // Both null when it isn't about a post (an appeal answer, for example).
+    targetPostId: row.target_post_id === null ? null : Number(row.target_post_id),
+    replyId: row.reply_id === null ? null : Number(row.reply_id),
     createdAt: new Date(Number(row.created_at) * 1000).toISOString(),
     read: row.read_at !== null && row.read_at !== undefined,
     postPreview: String(row.reply_body || "").slice(0, 80),

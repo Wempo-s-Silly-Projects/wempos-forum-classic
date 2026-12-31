@@ -72,7 +72,6 @@ Never run the remote migration against a database that contains data you do not 
 - `POST /api/admin/users/:id/promote`, `POST /api/admin/users/:id/demote` (admin only)
 - `GET /api/admin/avatars`, `POST /api/admin/avatars/:userId/approve`, `POST /api/admin/avatars/:userId/reject`
 - `GET /api/avatars/:userId`
-- `GET /api/archive`
 - `GET /api/attachments/:id`
 - `GET /api/admin/attachments`, `POST /api/admin/attachments/:id/approve`, `POST /api/admin/attachments/:id/reject` (admin only)
 - `POST /api/posts` and `POST /api/posts/:id/replies` also accept multipart with image attachments.
@@ -107,7 +106,7 @@ The backend is split into `api/*.mjs` modules (shared, session, posts, profiles,
 - Posts and replies are capped at 1,000 characters with a live composer counter.
 - Replies nest one level (root → reply → reply-to-reply); the feed is sorted by `last_activity_at` (replies bump, reactions do not) with composite `before=<seconds>_<id>` cursors.
 - Avatars are moderated: uploads go to a pending set; the previously approved avatar keeps serving until a moderator approves/rejects from the `/api/admin/avatars` queue.
-- Accountability archive (v2.4.1): every post deleted by its author or wiped by an account deletion is copied into `post_archive` first (same atomic batch) and served publicly at `/archive` — deletion is never a way to scrub words (rooman98's ask).
+- Deleted means gone: no copy of a deleted post is kept. `post_archive` only gets an empty marker for posts sent with an idempotency key, so a retry of that send answers 410. Nothing may show that table (older rows still hold whole posts).
 - Banning auto-hides posts (v2.4.1): an active ban hides all of that author's content at read time — feed (both boards), replies, detail (hidden-post visibility semantics: author and admins pass; moderators follow `canViewPost`), and edit history. It is read-time only, so unpinning, expiring, or revoking a ban restores the posts without any write.
 - Banned-profile banner (v3.1): the public profile payload (`GET /api/users/:username`) carries `banned` + `banExpiresAt` for actively banned members (the same active-ban predicate as every read path); `banReason` rides only for staff viewers, like member search. The client renders a "This user is banned" strip (coral callout, matching the ban screen) under the profile heading — with a reactivation countdown for timed bans and the reason for staff.
 - A curated word filter runs on ALL stored member-written text from the `FILTERED_WORDS` secret (comma-separated; `wrangler secret put FILTERED_WORDS` in production, an entry in `.dev.vars` locally; unset = filter off). See `config/filtered-words-template.txt`. Covered: posts/replies (create + edit), bios, flairs, banner text, poll questions/labels, post-report + profile-report reasons, ban/unban reasons, custom profile CSS, appeal bodies, chat messages, DM messages, and the rules (site copy — owner's call). Social handles and usernames are IDENTITY, not prose: they are rejected (400) rather than masked, using the register flow's checks (masked form must survive intact + the stitched/leet-normalized form must contain no entry).

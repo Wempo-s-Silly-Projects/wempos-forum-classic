@@ -79,7 +79,7 @@ async function handleDmListRoute(request, env, url, path, method) {
   const rows = (await env.FORUM_DB.prepare(
     "SELECT t.id, t.user_a, t.user_b, a.username AS user_a_name, b.username AS user_b_name, " +
     "(SELECT MAX(m2.id) FROM dm_messages m2 WHERE m2.thread_id = t.id) AS last_message_id, " +
-    "(SELECT m2.body FROM dm_messages m2 WHERE m2.thread_id = t.id ORDER BY m2.id DESC LIMIT 1) AS last_body, " +
+    "(SELECT m.body FROM dm_messages m WHERE m.thread_id = t.id AND " + DM_BAN_FILTER_SQL + " ORDER BY m.id DESC LIMIT 1) AS last_body, " +
     "(SELECT m2.created_at FROM dm_messages m2 WHERE m2.thread_id = t.id ORDER BY m2.id DESC LIMIT 1) AS last_at " +
     "FROM dm_threads t JOIN users a ON a.id = t.user_a JOIN users b ON b.id = t.user_b " +
     "WHERE t.user_a = ? OR t.user_b = ? ORDER BY last_message_id DESC",
