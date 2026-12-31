@@ -29,6 +29,7 @@ import {
   requiredText,
   userByUsernameKey,
   verifyPassword,
+  wroteRow,
 } from "./shared.mjs";
 // Timing-equalizer dummies for the username-or-password mismatch case,
 // mirroring session.mjs's login flow (a missing account still pays the full
@@ -43,57 +44,50 @@ const APPEAL_QUEUE_LIMIT = 100;
 // list cannot grow unbounded.
 const ACTION_APPEAL_WINDOW_SECONDS = 30 * 86400;
 
-function notifyStatement(db, userId, label) {
-  return db.prepare(
-    "INSERT INTO notifications (user_id, target_post_id, reply_id, created_at, label) " +
-      "VALUES (?, NULL, NULL, ?, ?)",
-  ).bind(userId, nowSeconds(), String(label).slice(0, 200));
+// Every write of a decision carries this (bind the appeal's id last), and the
+// appeal itself is closed by the last one. A batch is one transaction, so when
+// two staff answer at the same moment the second answer changes nothing.
+const STILL_PENDING = "EXISTS (SELECT 1 FROM appeals WHERE id = ? AND status = 'pending')";
+
+async function closeAppeal(db, appeal, status, moderatorId, label, effects = []) {
+  const now = nowSeconds();
+  const results = await db.batch([
+    ...effects.map(([sql, ...binds]) => db.prepare(sql + " AND " + STILL_PENDING).bind(...binds, appeal.id)),
+    db.prepare(
+      "INSERT INTO notifications (user_id, target_post_id, reply_id, created_at, label) " +
+        "SELECT ?, NULL, NULL, ?, ? WHERE " + STILL_PENDING,
+    ).bind(Number(appeal.user_id), now, label, appeal.id),
+    db.prepare(
+      "UPDATE appeals SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'",
+    ).bind(status, now, moderatorId, appeal.id),
+  ]);
+  if (!wroteRow(results.at(-1))) {
+    throw new HttpError(409, "That appeal was already decided.");
+  }
+  return json({ [status]: true, id: appeal.id });
 }
 
 async function decideAppeal(db, appeal, decision, moderatorId) {
-  const now = nowSeconds();
   if (decision === "deny") {
-    const results = await db.batch([
-      db.prepare(
-        "UPDATE appeals SET status = 'denied', decided_at = ?, decided_by = ? " +
-          "WHERE id = ? AND status = 'pending'",
-      ).bind(now, moderatorId, appeal.id),
-      notifyStatement(db, Number(appeal.user_id), "Your appeal was reviewed and denied."),
-    ]);
-    if (Number(results[0]?.meta?.changes) !== 1) {
-      throw new HttpError(409, "That appeal was already decided.");
-    }
-    return json({ denied: true, id: appeal.id });
+    return closeAppeal(db, appeal, "denied", moderatorId, "Your appeal was reviewed and denied.");
   }
+  const now = nowSeconds();
+  const reverseAction = [
+    "UPDATE moderation_actions SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL",
+    now, moderatorId, Number(appeal.action_id),
+  ];
 
   if (appeal.kind === "auto_image") {
     // Reverse the action for accountability and allowlist the hash so the
     // member can re-upload the same image without a second auto-removal.
     // A hashless action (avatars predate the intake hash) simply reverses.
-    const statements = [
-      db.prepare(
-        "UPDATE appeals SET status = 'approved', decided_at = ?, decided_by = ? " +
-          "WHERE id = ? AND status = 'pending'",
-      ).bind(now, moderatorId, appeal.id),
-      db.prepare(
-        "UPDATE moderation_actions SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL",
-      ).bind(now, moderatorId, Number(appeal.action_id)),
-      notifyStatement(db, Number(appeal.user_id),
-        "Your appeal was approved. You can upload that image again — auto-mod will leave it alone."),
+    const allowHash = [
+      "INSERT OR IGNORE INTO auto_mod_overrides (hash, user_id, created_at) SELECT ?, ?, ? WHERE 1",
+      appeal.hash, Number(appeal.user_id), now,
     ];
-    if (appeal.hash) {
-      statements.push(
-        db.prepare(
-          "INSERT INTO auto_mod_overrides (hash, user_id, created_at) VALUES (?, ?, ?) " +
-            "ON CONFLICT(hash) DO NOTHING",
-        ).bind(appeal.hash, Number(appeal.user_id), now),
-      );
-    }
-    const results = await db.batch(statements);
-    if (Number(results[0]?.meta?.changes) !== 1) {
-      throw new HttpError(409, "That appeal was already decided.");
-    }
-    return json({ approved: true, id: appeal.id });
+    return closeAppeal(db, appeal, "approved", moderatorId,
+      "Your appeal was approved. You can upload that image again — auto-mod will leave it alone.",
+      appeal.hash ? [reverseAction, allowHash] : [reverseAction]);
   }
 
   if (appeal.kind === "auto_text") {
@@ -104,52 +98,25 @@ async function decideAppeal(db, appeal, decision, moderatorId) {
     // clears the member's record. The unhide is guarded to still-hidden
     // posts; if a mod ALSO hid the post for another reason afterwards, the
     // approving admin is making the human call to publish it.
-    const statements = [
-      db.prepare(
-        "UPDATE appeals SET status = 'approved', decided_at = ?, decided_by = ? " +
-          "WHERE id = ? AND status = 'pending'",
-      ).bind(now, moderatorId, appeal.id),
-      db.prepare(
-        "UPDATE moderation_actions SET reversed_at = ?, reversed_by = ? WHERE id = ? AND reversed_at IS NULL",
-      ).bind(now, moderatorId, Number(appeal.action_id)),
+    const isPost = appeal.entity_kind === "post";
+    const unhide = [
+      "UPDATE posts SET visibility = 'public' WHERE id = ? AND visibility = 'hidden'",
+      Number(appeal.entity_id),
     ];
-    if (appeal.entity_kind === "post") {
-      statements.push(
-        db.prepare(
-          "UPDATE posts SET visibility = 'public' WHERE id = ? AND visibility = 'hidden'",
-        ).bind(Number(appeal.entity_id)),
-      );
-    }
-    statements.push(notifyStatement(db, Number(appeal.user_id),
-      appeal.entity_kind === "post"
-        ? "Your appeal was approved. Your post is visible again."
-        : "Your appeal was approved."));
-    const results = await db.batch(statements);
-    if (Number(results[0]?.meta?.changes) !== 1) {
-      throw new HttpError(409, "That appeal was already decided.");
-    }
-    return json({ approved: true, id: appeal.id });
+    return closeAppeal(db, appeal, "approved", moderatorId,
+      isPost ? "Your appeal was approved. Your post is visible again." : "Your appeal was approved.",
+      isPost ? [reverseAction, unhide] : [reverseAction]);
   }
 
   // Ban appeal: revoking the ban reuses the exact hand-unban semantics, so
   // un-banning auto-restores the member's hidden posts with no extra writes —
   // and clears the ban's IP rows, like a hand unban (v3.1).
-  const results = await db.batch([
-    db.prepare(
-      "UPDATE appeals SET status = 'approved', decided_at = ?, decided_by = ? " +
-        "WHERE id = ? AND status = 'pending'",
-    ).bind(now, moderatorId, appeal.id),
-    db.prepare(
-      "UPDATE bans SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL",
-    ).bind(now, moderatorId, Number(appeal.ban_id)),
-    db.prepare("DELETE FROM banned_ips WHERE ban_id = ?").bind(Number(appeal.ban_id)),
-    notifyStatement(db, Number(appeal.user_id),
-      "Your ban appeal was approved. You can sign in again."),
-  ]);
-  if (Number(results[0]?.meta?.changes) !== 1) {
-    throw new HttpError(409, "That appeal was already decided.");
-  }
-  return json({ approved: true, id: appeal.id });
+  return closeAppeal(db, appeal, "approved", moderatorId,
+    "Your ban appeal was approved. You can sign in again.", [
+      ["UPDATE bans SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL",
+        now, moderatorId, Number(appeal.ban_id)],
+      ["DELETE FROM banned_ips WHERE ban_id = ?", Number(appeal.ban_id)],
+    ]);
 }
 
 async function handleAppealAdminRoutes(request, env, url, path, method) {
