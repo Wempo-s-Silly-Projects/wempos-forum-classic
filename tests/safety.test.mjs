@@ -158,6 +158,39 @@ test("a denied appeal stays denied, and nobody decides their own", async () => {
   assert.equal((await ann.get(`/api/posts/${post}`)).status, 404);
 });
 
+test("an approved appeal puts the post back, or lets the picture in", async () => {
+  const { forum, boss, ann, ben } = await people();
+  const post = await write(ben, "it was fine");
+  hide(forum, post);
+  const act = forum.sqlite.prepare("INSERT INTO moderation_actions (user_id, kind, entity_kind, entity_id, hash, reason, verdicts, created_at) VALUES (?, ?, ?, ?, ?, 'x', '{}', unixepoch())");
+  act.run(ben.id, "auto_text", "post", String(post), null);
+  act.run(ben.id, "auto_image", "gif", "g", "some-hash");
+  for (const id of [1, 2]) {
+    assert.equal((await ben.post("/api/me/appeals", { actionId: id, body: "look again" })).status, 201);
+    assert.deepEqual((await boss.post(`/api/admin/appeals/${id}/approve`)).data, { approved: true, id });
+  }
+  assert.equal((await ann.get(`/api/posts/${post}`)).status, 200);
+  assert.equal(forum.sqlite.prepare("SELECT hash FROM auto_mod_overrides").get().hash, "some-hash");
+  assert.equal(forum.sqlite.prepare("SELECT COUNT(*) AS n FROM moderation_actions WHERE reversed_at IS NULL").get().n, 0);
+});
+
+test("two answers to one appeal at the same moment: only the first counts", async () => {
+  const { forum, boss, ann } = await people();
+  await ban(boss, ann);
+  await ann.post("/api/appeals", { username: "ann", password: PASSWORD, body: "sorry" });
+  // The other answer lands after this one has read the appeal, before it writes.
+  const db = forum.env.FORUM_DB;
+  const batch = db.batch;
+  db.batch = (statements) => {
+    db.batch = batch;
+    forum.sqlite.exec("UPDATE appeals SET status = 'denied', decided_at = unixepoch() WHERE id = 1");
+    return batch.call(db, statements);
+  };
+  assert.equal((await boss.post("/api/admin/appeals/1/approve")).status, 409);
+  assert.equal((await ann.signIn("ann")).status, 403);
+  assert.equal(forum.sqlite.prepare("SELECT COUNT(*) AS n FROM notifications").get().n, 0);
+});
+
 test("auto-mod can take down a picture", async () => {
   const { forum, ann } = await people();
   forum.sqlite.prepare("INSERT INTO gifs (id, hash, uploader_id, mime, status, version, created_at) VALUES ('g', 'h', ?, 'image/png', 'pending', 'v', 1)").run(ann.id);
