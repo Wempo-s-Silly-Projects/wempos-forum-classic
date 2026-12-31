@@ -88,12 +88,20 @@ const confirmDialog = document.querySelector("#confirm-dialog");
 const confirmTitle = confirmDialog.querySelector("#confirm-title");
 const confirmMessage = confirmDialog.querySelector("#confirm-message");
 const confirmOk = confirmDialog.querySelector("#confirm-ok");
+const confirmPassword = confirmDialog.querySelector("#confirm-password");
+const confirmError = confirmDialog.querySelector("#confirm-error");
 let confirmHandler = null;
 
-function openConfirmDialog(title, message, onConfirm) {
+// With needsPassword the dialog also asks for the member's password, and
+// onConfirm gets it.
+function openConfirmDialog(title, message, onConfirm, { needsPassword = false } = {}) {
   confirmTitle.textContent = title;
   confirmMessage.textContent = message;
   confirmHandler = onConfirm;
+  confirmError.textContent = "";
+  confirmPassword.value = "";
+  confirmPassword.disabled = !needsPassword;
+  confirmPassword.parentElement.hidden = !needsPassword;
   confirmDialog.showModal();
 }
 
@@ -374,14 +382,6 @@ function renderAccountNavigation(user, unreadNotifications = 0) {
   });
   suggestions.setAttribute("data-app-link", "");
   accountActions.append(suggestions);
-  // Accountability archive (v2.4.1): public to guests and members alike.
-  const archiveLink = iconButton(document, "archive", {
-    tagName: "a",
-    className: "button button-secondary icon-button",
-    dataset: { href: "/archive" },
-  });
-  archiveLink.setAttribute("data-app-link", "");
-  accountActions.append(archiveLink);
   const leaderboardLink = iconButton(document, "trophy", {
     tagName: "a",
     className: "button button-secondary icon-button",
@@ -861,7 +861,6 @@ function setRouteTitle(route) {
     home: "Wempo's Forum Classic",
     search: "Search",
     suggestions: "Suggestions",
-    archive: "Archive",
     mine: "My posts",
     leaderboard: "Leaderboard",
     rules: "Rules",
@@ -992,44 +991,6 @@ async function renderMineRoute(context, version) {
   older.dataset.before = String(data.feed.nextBefore);
   older.dataset.mine = "1";
   main.append(older);
-}
-
-async function renderArchiveRoute(context, version) {
-  // The accountability archive (v2.4.1): everyone can read what was deleted,
-  // so no auth is needed — this route renders for guests too.
-  const data = await api("/api/archive");
-  if (version !== renderVersion) return;
-  addHeading(main, "Archive", 2);
-  if (!data.archive.length) {
-    main.append(element("p", "archive-empty", "Nothing has been deleted yet."));
-    return;
-  }
-  main.append(await renderArchiveListFragment(data.archive));
-  if (!data.nextBefore) return;
-  const older = element("button", "button button-secondary", "Load older archive");
-  older.type = "button";
-  older.dataset.action = "load-more-archive";
-  older.dataset.before = String(data.nextBefore);
-  main.append(older);
-}
-
-async function renderArchiveListFragment(entries) {
-  const list = element("div", "archive-list");
-  for (const entry of entries) {
-    const card = element("article", "archive-card");
-    const header = element("p", "archive-header");
-    header.append(element("span", "archive-author", "post by " + entry.authorName));
-    header.append(element("span", "archive-meta",
-      "deleted " + new Date(entry.deletedAt).toLocaleString() + " · " +
-      (entry.deletedBecause === "account-delete" ? "account deleted" : "post deleted") +
-      " · deleted by " + (entry.deletedByName || "unknown")));
-    card.append(header);
-    const bodyBlock = element("p", "archive-body");
-    bodyBlock.textContent = entry.body;
-    card.append(bodyBlock);
-    list.append(card);
-  }
-  return list;
 }
 
 // Live chat page (v3.1): the /chat route — the room + DMs live here as a full
@@ -1365,7 +1326,6 @@ async function renderRoute(route) {
     rules: () => renderRulesRoute(context, version),
     category: () => renderCategoryRoute(route, context, version),
     chat: () => renderChatRoute(context, version),
-    archive: () => renderArchiveRoute(context, version),
     post: () => renderPostRoute(route, context, version),
     profile: () => renderProfileRoute(route, context, version),
     admin: () => renderAdminRoute(context, version),
@@ -1649,13 +1609,14 @@ function openDeleteAccountDialog() {
   openConfirmDialog(
     "Delete your account?",
     "Your account and everything it owns is permanently deleted: your posts — and every thread you started, including other people's replies inside those threads — plus your replies — and any sub-replies hanging off your replies in other members' threads go too — reactions, reports, notifications, and profile. There is no undo.",
-    async () => {
-      await api("/api/me/delete", { method: "POST" });
+    async (currentPassword) => {
+      await api("/api/me/delete", { method: "POST", body: { currentPassword } });
       setCsrfToken("");
       confirmDialog.close();
       router.navigate("/");
       setMessage("Your account was deleted. You are signed out.");
     },
+    { needsPassword: true },
   );
 }
 
@@ -1863,7 +1824,8 @@ async function openNotification(button) {
   await api("/api/me/notifications/" + button.dataset.notificationId + "/read", {
     method: "POST",
   });
-  router.navigate("/posts/" + button.dataset.postId);
+  if (button.dataset.postId) router.navigate("/posts/" + button.dataset.postId);
+  else await renderRoute(activeRoute);
 }
 
 async function markAllNotificationsRead() {
@@ -2148,21 +2110,6 @@ async function loadMorePosts(button) {
   main.append(next);
 }
 
-async function loadMoreArchive(button) {
-  // The accountability archive paginates on the raw row id (newest-first);
-  // each page appends below the previous one like the feed routes.
-  const older = await api("/api/archive?before=" + button.dataset.before);
-  const rendered = await renderArchiveListFragment(older.archive);
-  button.before(rendered);
-  button.remove();
-  if (!older.nextBefore) return;
-  const next = element("button", "button button-secondary", "Load older archive");
-  next.type = "button";
-  next.dataset.action = "load-more-archive";
-  next.dataset.before = String(older.nextBefore);
-  main.append(next);
-}
-
 async function loadMoreProfilePosts(button) {
   const username = button.dataset.username;
   const page = await api("/api/users/" + encodeURIComponent(username) + "?before=" + button.dataset.before);
@@ -2210,7 +2157,6 @@ async function handleButtonAction(button) {
         ? "Suggestion reopened."
         : "Suggestion marked " + button.dataset.status + ".");
     },
-    "load-more-archive": () => loadMoreArchive(button),
     "load-more-profile-posts": () => loadMoreProfilePosts(button),
     "load-older-replies": () => loadOlderReplies(button),
     "reply-to": () => toggleReplyComposer(button),
@@ -2414,13 +2360,19 @@ async function handleButtonAction(button) {
       const handler = confirmHandler;
       // Disabled while pending: a double confirm can't fire the destructive
       // request twice while it is in flight. A REQUEST FAILURE keeps the
-      // handler armed (the dialog stays open, the error bar carries the
-      // message) so the user can retry the same confirm without closing the
+      // handler armed (the dialog stays open and says what happened: the error
+      // bar is behind it) so the user can retry the same confirm without closing the
       // dialog first; success clears it via the handler itself.
       confirmOk.disabled = true;
+      confirmError.textContent = "";
       try {
-        await handler();
-        confirmHandler = null;
+        if (confirmPassword.reportValidity()) {
+          await handler(confirmPassword.value);
+          confirmHandler = null;
+        }
+      } catch (error) {
+        if (!confirmDialog.open) throw error;
+        confirmError.textContent = error.message;
       } finally {
         confirmOk.disabled = false;
       }

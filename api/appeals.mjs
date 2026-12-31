@@ -206,6 +206,10 @@ async function handleAppealAdminRoutes(request, env, url, path, method) {
         "WHERE a.id = ? LIMIT 1",
     ).bind(appealId).first();
     if (!appeal) throw new HttpError(404, "Appeal not found.");
+    if (session.user.role !== "owner" && Number(appeal.user_id) === Number(session.user.id)) {
+      throw new HttpError(403, "Somebody else has to decide your own appeal.");
+    }
+    if (appeal.status !== "pending") throw new HttpError(409, "That appeal was already decided.");
     return decideAppeal(db, appeal, decisionMatch[2], session.user.id);
   }
   return null;
@@ -229,7 +233,7 @@ async function handleBanAppealRoute(request, env, url, path, method) {
   // No session exists for a banned member, so the CSRF token cannot ride one
   // — but the same-origin rule for state-changing requests still applies.
   assertSameOrigin(request);
-  await rateLimit(request, env, "write");
+  await rateLimit(request, env, "login");
   const body = await readJson(request);
   const username = typeof body.username === "string" ? body.username.trim() : "";
   if (!username) throw new HttpError(400, "Enter the username of the banned account.");
@@ -247,6 +251,8 @@ async function handleBanAppealRoute(request, env, url, path, method) {
     requiredText(body.body, "appeal", MAX_APPEAL_BODY_CHARS),
     env.FILTERED_WORDS,
   );
+  // The same counts as signing in, so this is no second place to guess a password.
+  await rateLimit(request, env, "login", "account:" + username.toLowerCase());
   const user = await userByUsernameKey(env, username.toLowerCase());
   const valid = await verifyPassword(
     password,
@@ -254,13 +260,16 @@ async function handleBanAppealRoute(request, env, url, path, method) {
     user ? user.password_hash : DUMMY_HASH,
     env.PASSWORD_PEPPER,
   );
-  if (!user || !valid) throw new HttpError(401, "The username or password is incorrect.");
   const now = nowSeconds();
+  // Always asked, and the same answer without a ban, so neither the words nor
+  // the time say whether the password was right.
   const ban = await db.prepare(
     "SELECT id FROM bans WHERE user_id = ? AND revoked_at IS NULL " +
       "AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 1",
-  ).bind(user.id, now).first();
-  if (!ban) throw new HttpError(400, "That account has no active ban to appeal.");
+  ).bind(user ? user.id : 0, now).first();
+  if (!user || !valid || !ban) {
+    throw new HttpError(401, "The username or password is incorrect, or that account isn't banned.");
+  }
   const existing = await db.prepare(
     "SELECT id, status FROM appeals WHERE user_id = ? AND ban_id = ? LIMIT 1",
   ).bind(user.id, ban.id).first();

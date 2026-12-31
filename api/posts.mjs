@@ -32,11 +32,11 @@ function scheduleAttachmentVisionChecks(ctx, env, authorId, files, ids) {
   });
 }
 import {
-  archivePostRowsStatement,
   assertNotBanned,
   canViewPost,
   HttpError,
   json,
+  markDeletedPostsStatement,
   nowSeconds,
   POST_SELECT,
   postById,
@@ -53,6 +53,7 @@ import {
   sha256Hex,
   userByUsernameKey,
   VIEW_INCREMENT_SQL,
+  wroteRow,
 } from "./shared.mjs";
 
 export { POST_SELECT };
@@ -424,7 +425,7 @@ async function handlePostFeedRoute(request, env, url, path, method) {
       mineOnly
         ? { before, authorId: Number(session.user.id) }
         : (board
-          ? { before, board, byActivity: true }
+          ? { before, board, byActivity: !isSuggestions }
           : { before, byActivity: true }),
     );
     return json(feed);
@@ -720,7 +721,7 @@ async function persistStagedPostAttachments(db, postId, authorId, files, gifEntr
       const cleanup = await db.prepare(
         "DELETE FROM posts WHERE id = ? AND author_id = ? AND visibility = 'hidden' AND staged_at IS NOT NULL",
       ).bind(postId, authorId).run();
-      if (Number(cleanup?.meta?.changes) !== 1) {
+      if (!wroteRow(cleanup)) {
         console.error("Could not remove a staged post after attachment failure:", {
           postId, attachmentError: error, cleanupResult: cleanup,
         });
@@ -1119,33 +1120,27 @@ export const REPLY_REPARENT_SQL = "UPDATE posts SET parent_id = ? WHERE parent_i
 // Statement builder shared with the real-SQLite FK tests (tests/deletions.test.mjs
 // runs these exact SQL strings against migrations 0001–0006 to pin the cascade
 // and reparent semantics). parentId null means the target is a thread root.
-export function postDeletionStatements(db, authorId, postId, parentId, { archiveReason, deletedAt, deletedByUserId = authorId, deletedByName = null } = {}) {
-  // Accountability archive (v2.4.1): the doomed rows are copied into
-  // post_archive FIRST, in the same atomic batch. A root delete archives the
-  // whole thread — including other members' replies, which cascade away with
-  // it. A reply delete archives just that row (its sub-replies are reparented,
-  // so their content stays live). Omit {archiveReason, deletedAt} to delete
-  // without archiving (legacy callers / tests).
-  const archiveStatements = [];
-  if (archiveReason) {
+export function postDeletionStatements(db, authorId, postId, parentId, { deletedAt } = {}) {
+  // A root delete takes the whole conversation, a reply delete only that row
+  // (its own replies move up). Leave out deletedAt to skip the markers.
+  const markStatements = [];
+  if (deletedAt) {
     const isRoot = parentId === null || parentId === undefined;
-    archiveStatements.push(archivePostRowsStatement(
+    markStatements.push(markDeletedPostsStatement(
       db,
       isRoot
         ? "p.id = ? OR p.parent_id = ? OR p.parent_id IN (SELECT id FROM posts WHERE parent_id = ?)"
         : "p.id = ?",
       isRoot ? [postId, postId, postId] : [postId],
-      archiveReason,
+      "post-delete",
       deletedAt,
-      deletedByUserId,
-      deletedByName,
     ));
   }
   const deletePost = db.prepare(POST_DELETE_SQL).bind(postId, authorId);
   if (parentId === null || parentId === undefined) {
-    return [...archiveStatements, deletePost];
+    return [...markStatements, deletePost];
   }
-  return [...archiveStatements, db.prepare(REPLY_REPARENT_SQL).bind(parentId, postId), deletePost];
+  return [...markStatements, db.prepare(REPLY_REPARENT_SQL).bind(parentId, postId), deletePost];
 }
 
 async function handlePostDeleteRoute(request, env, url, path, method) {
@@ -1168,13 +1163,12 @@ async function handlePostDeleteRoute(request, env, url, path, method) {
       : Number(post.parent_id);
     const results = await db.batch(postDeletionStatements(
       db, session.user.id, postId, parentId,
-      { archiveReason: "post-delete", deletedAt: nowSeconds(), deletedByUserId: session.user.id, deletedByName: session.user.username },
+      { deletedAt: nowSeconds() },
     ));
-    // The author-guarded DELETE must be the statement that changed exactly one
-    // row; a 0-change delete means the post vanished between the read and the
-    // write (or ownership shifted) — report 404, never a false success. A
+    // The author-guarded DELETE must have hit its row; a 0-change delete means
+    // the post vanished between the read and the write (or ownership shifted) — report 404, never a false success. A
     // 0-change reparent only means the reply had no sub-replies.
-    if (Number(results[results.length - 1]?.meta?.changes) !== 1) {
+    if (!wroteRow(results.at(-1))) {
       throw new HttpError(404, "Post not found.");
     }
     return json({ deleted: true });

@@ -20,6 +20,7 @@ import {
   requireUser,
   sanitizeImage,
   sniffImageMime,
+  wroteRow,
 } from "./shared.mjs";
 import { publicVisionVerdict, scheduleVisionCheck, visionVerdictsByEntity } from "./vision.mjs";
 
@@ -330,7 +331,7 @@ async function handleGifAdminRoutes(request, env, url, path, method) {
           "DELETE FROM vision_verdicts WHERE kind = 'gif' AND entity_id = ?",
         ).bind(gifId),
       ]);
-      if (Number(rejected[0]?.meta?.changes) !== 1) throw new HttpError(404, "GIF not found.");
+      if (!wroteRow(rejected[0])) throw new HttpError(404, "GIF not found.");
       return json({ rejected: true, id: gifId });
     }
   }

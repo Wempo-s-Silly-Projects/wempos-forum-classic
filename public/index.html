@@ -110,6 +110,11 @@
     <dialog id="confirm-dialog" aria-labelledby="confirm-title">
       <h2 id="confirm-title"></h2>
       <p id="confirm-message"></p>
+      <div class="form-field" hidden>
+        <label for="confirm-password">Your password</label>
+        <input id="confirm-password" type="password" autocomplete="current-password" maxlength="128" required disabled>
+      </div>
+      <p id="confirm-error" class="error-copy" role="alert"></p>
       <div class="form-actions">
         <button class="button button-secondary" type="button" data-action="confirm-cancel">Cancel</button>
         <button class="button button-danger" id="confirm-ok" type="button" data-action="confirm-ok">Delete</button>

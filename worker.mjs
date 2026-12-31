@@ -11,7 +11,6 @@ import { handleNotificationsRoutes } from "./api/notifications.mjs";
 import { handleSubscriptionsRoutes } from "./api/subscriptions.mjs";
 import { handlePollRoutes } from "./api/polls.mjs";
 import { handleBookmarkRoutes } from "./api/bookmarks.mjs";
-import { handleArchiveRoutes } from "./api/archive.mjs";
 import { handleGifRoutes } from "./api/gifs.mjs";
 import { handleLeaderboardRoutes } from "./api/leaderboard.mjs";
 import { handleRulesRoutes } from "./api/rules.mjs";
@@ -70,7 +69,7 @@ async function routeApi(request, env, ctx) {
 
   await rateLimit(request, env, method === "GET" || method === "HEAD" ? "read" : "write");
 
-  const handlers = [handleAuthRoutes, handlePostRoutes, handleProfileRoutes, handleModerationRoutes, handleNotificationsRoutes, handleSubscriptionsRoutes, handlePollRoutes, handleBookmarkRoutes, handleAttachmentRoutes, handleArchiveRoutes, handleGifRoutes, handleLeaderboardRoutes, handleRulesRoutes, handleAppealRoutes, handleChatRoutes, handleDmRoutes, handleVisionAdminRoutes, handleTextModAdminRoutes];
+  const handlers = [handleAuthRoutes, handlePostRoutes, handleProfileRoutes, handleModerationRoutes, handleNotificationsRoutes, handleSubscriptionsRoutes, handlePollRoutes, handleBookmarkRoutes, handleAttachmentRoutes, handleGifRoutes, handleLeaderboardRoutes, handleRulesRoutes, handleAppealRoutes, handleChatRoutes, handleDmRoutes, handleVisionAdminRoutes, handleTextModAdminRoutes];
   for (const handler of handlers) {
     const response = await handler(request, env, url, path, method, ctx);
     if (response) return response;

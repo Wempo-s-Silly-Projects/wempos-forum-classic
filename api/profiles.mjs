@@ -6,7 +6,7 @@ import {
   handleAvatarReadRoute,
   hashPassword,
   HttpError,
-  archivePostRowsStatement,
+  markDeletedPostsStatement,
   isValidPassword,
   normalizeBannerColor,
   normalizeProfileAccent,
@@ -31,7 +31,9 @@ import {
   sniffImageMime,
   userByUsernameKey,
   requiredText,
+  securityHeaders,
   verifyPassword,
+  wroteRow,
 } from "./shared.mjs";
 import { listRootPosts } from "./posts.mjs";
 import { applyWordFilter, containsFilteredWord, normalizeUsernameForFilter } from "./filter.mjs";
@@ -429,7 +431,7 @@ async function handleCssStylesheetRoute(request, env, url, path, method) {
     if (!scoped) throw new HttpError(404, "Not found.");
     return new Response(scoped, {
       status: 200,
-      headers: { "Content-Type": "text/css", "Cache-Control": "public, max-age=60" },
+      headers: securityHeaders({ "Content-Type": "text/css", "Cache-Control": "public, max-age=60" }),
     });
   }
   return null;
@@ -637,27 +639,18 @@ async function handlePasswordChangeRoute(request, env, url, path, method) {
 // everything the account owns is removed, then the user row ends the batch so
 // the remaining SET NULL actions (bans the user created, reports they
 // resolved) rewrite those actor columns without the row present.
-export function accountDeletionStatements(db, userId, { archiveReason, deletedAt, deletedByUserId = userId, deletedByName = null } = {}) {
-  // Accountability archive (v2.4.1): everything that will vanish goes to
-  // post_archive FIRST, in the same atomic batch — the account's own posts
-  // plus every child and grandchild row (other members' replies inside the
-  // account's threads and sub-replies off the account's replies) that the
-  // CASCADE will take with it.
-  const archiveStatements = archiveReason
-    ? [archivePostRowsStatement(
-        db,
-        "p.author_id = ? " +
-        "OR p.parent_id IN (SELECT id FROM posts WHERE author_id = ?) " +
-        "OR p.parent_id IN (SELECT id FROM posts WHERE parent_id IN (SELECT id FROM posts WHERE author_id = ?))",
-        [userId, userId, userId],
-        archiveReason,
-        deletedAt,
-        deletedByUserId,
-        deletedByName,
-      )]
-    : [];
+export function accountDeletionStatements(db, userId, { deletedAt }) {
   return [
-    ...archiveStatements,
+    // The account's own posts, and everybody's replies under them: they go too.
+    markDeletedPostsStatement(
+      db,
+      "p.author_id = ? " +
+      "OR p.parent_id IN (SELECT id FROM posts WHERE author_id = ?) " +
+      "OR p.parent_id IN (SELECT id FROM posts WHERE parent_id IN (SELECT id FROM posts WHERE author_id = ?))",
+      [userId, userId, userId],
+      "account-delete",
+      deletedAt,
+    ),
     db.prepare("DELETE FROM attachments WHERE created_by = ?").bind(userId),
     db.prepare("DELETE FROM notifications WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM reactions WHERE user_id = ?").bind(userId),
@@ -682,14 +675,21 @@ async function handleAccountDeleteRoute(request, env, url, path, method) {
     const session = await requireUser(request, env);
     await rateLimit(request, env, "write");
     const userId = Number(session.user.id);
+    const { currentPassword } = await readJson(request);
+    if (typeof currentPassword !== "string" || !currentPassword || currentPassword.length > 128) {
+      throw new HttpError(400, "Enter your current password to delete your account.");
+    }
+    await rateLimit(request, env, "password-change", String(userId));
+    const row = await db.prepare("SELECT password_salt, password_hash FROM users WHERE id = ? LIMIT 1").bind(userId).first();
+    if (!row || !(await verifyPassword(currentPassword, row.password_salt, row.password_hash, env.PASSWORD_PEPPER))) {
+      throw new HttpError(401, "Your current password is incorrect.");
+    }
     // One atomic batch: if any statement fails the whole deletion rolls back
     // (D1 batches are transactional), so a partial wipe is impossible. The
-    // final user DELETE must change exactly one row — 0 means the account
+    // final user DELETE must hit its row — 0 changes means the account
     // vanished between the session read and the write.
-    const results = await db.batch(accountDeletionStatements(
-      db, userId, { archiveReason: "account-delete", deletedAt: nowSeconds(), deletedByUserId: userId, deletedByName: session.user.username },
-    ));
-    if (Number(results[results.length - 1]?.meta?.changes) !== 1) {
+    const results = await db.batch(accountDeletionStatements(db, userId, { deletedAt: nowSeconds() }));
+    if (!wroteRow(results.at(-1))) {
       throw new HttpError(404, "Account not found.");
     }
     return json({ deleted: true });
