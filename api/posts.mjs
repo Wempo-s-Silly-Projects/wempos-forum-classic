@@ -424,7 +424,7 @@ async function handlePostFeedRoute(request, env, url, path, method) {
       mineOnly
         ? { before, authorId: Number(session.user.id) }
         : (board
-          ? { before, board, byActivity: true }
+          ? { before, board, byActivity: !isSuggestions }
           : { before, byActivity: true }),
     );
     return json(feed);
